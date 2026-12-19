@@ -321,6 +321,77 @@ uint8_t nbiot_attach_network(void)
 }
 
 /**
+ * @brief       查询 NB-IoT 是否已完成网络附着（AT+CGATT?）
+ * @retval      NBIOT_EOK     : 已附着（+CGATT: 1）
+ *              NBIOT_ERROR   : 未附着或查询失败
+ *              NBIOT_TIMEOUT : 响应超时
+ */
+uint8_t nbiot_is_attached(void)
+{
+    uint8_t *frame;
+    int state = 0;
+    int got_cgatt = 0;
+    uint32_t timeout = 2000;
+
+    nbiot_rx_restart_preserve_mqtt();
+    nbiot_uart_printf("AT+CGATT?\r\n");
+
+    while (timeout--)
+    {
+        frame = nbiot_uart_rx_get_frame();
+        if (frame != NULL)
+        {
+            if (strstr((const char *)frame, "ERROR") != NULL)
+            {
+                nbiot_rx_restart_preserve_mqtt();
+                return NBIOT_ERROR;
+            }
+            char *p = strstr((const char *)frame, "+CGATT:");
+            if (p != NULL && sscanf(p, "+CGATT: %d", &state) == 1)
+            {
+                got_cgatt = 1;
+            }
+            if (strstr((const char *)frame, "OK") != NULL)
+            {
+                nbiot_rx_restart_preserve_mqtt();
+                return (got_cgatt && state == 1) ? NBIOT_EOK : NBIOT_ERROR;
+            }
+            nbiot_rx_restart_preserve_mqtt();
+        }
+        delay_ms(1);
+    }
+    return NBIOT_TIMEOUT;
+}
+
+/**
+ * @brief       请求网络附着并轮询等待直到附着成功或超时
+ * @param       timeout_ms : 最长等待时长 (ms)
+ * @retval      NBIOT_EOK     : 已确认附着成功
+ *              NBIOT_ERROR   : AT+CGATT=1 命令执行失败
+ *              NBIOT_TIMEOUT : 超时仍未附着
+ */
+uint8_t nbiot_wait_attached(uint32_t timeout_ms)
+{
+    uint32_t start = get_ms();
+
+    if (nbiot_attach_network() != NBIOT_EOK)
+    {
+        return NBIOT_ERROR;
+    }
+
+    while ((get_ms() - start) < timeout_ms)
+    {
+        if (nbiot_is_attached() == NBIOT_EOK)
+        {
+            return NBIOT_EOK;
+        }
+        delay_ms(1000);
+    }
+
+    return NBIOT_TIMEOUT;
+}
+
+/**
  * @brief       打开MQTT连接
  * @param       socket_id: socket标识
  *              host     : 服务器地址（IP或域名）
@@ -756,6 +827,16 @@ static void nbiot_rx_restart_preserve_mqtt(void)
             {
                 mqtt_queue[(mqtt_queue_head + mqtt_queue_count) % NBIOT_MQTT_QUEUE_SIZE] = message;
                 mqtt_queue_count++;
+            }
+        }
+        else if (strncmp(line, "+ECMTSTAT:", 10) == 0)
+        {
+            int stat_id = -1;
+            int stat_err = 0;
+            /* 模块主动上报 MQTT 链路断开，立即同步连接标志以便触发自动重连 */
+            if (sscanf(line, "+ECMTSTAT: %d,%d", &stat_id, &stat_err) == 2 && stat_id == 0)
+            {
+                g_nb_mqtt_connected = 0;
             }
         }
         line += strcspn(line, "\r\n");

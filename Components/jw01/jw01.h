@@ -5,8 +5,9 @@
 #include <string.h>
 #include <stdio.h>
 
-/* JW01 传感器数据包长度 */
-#define JW01_PACKET_LEN     6
+/* JW01 传感器数据包长度与运行期缓存过期超时 (ms) */
+#define JW01_PACKET_LEN      6
+#define JW01_DATA_TIMEOUT_MS 3000U
 
 /* 传感器状态枚举 */
 typedef enum {
@@ -16,10 +17,10 @@ typedef enum {
     JW01_ERR_INVALID
 } jw01_status_t;
 
-/* 初始化传感器（硬件引脚、串口） */
+/* 初始化传感器（硬件引脚、串口与首帧自检） */
 uint8_t jw01_init(void);
 
-/* 读取 CO2 浓度值（阻塞等待最新数据） */
+/* 非阻塞读取后台缓存的最新 CO2 浓度值 */
 uint8_t jw01_measure(uint16_t *ppm);
 
 /* 底层帧接收标志（是否需要暴露可根据需求） */

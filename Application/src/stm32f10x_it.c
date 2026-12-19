@@ -22,6 +22,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "stm32f10x_it.h"
+#include "key.h"
 
 /** @addtogroup STM32F10x_StdPeriph_Template
   * @{
@@ -157,11 +158,12 @@ void SysTick_Handler(void)
 /*void PPP_IRQHandler(void)
 {
 }*/
-extern __IO uint64_t ulTicks;
+extern __IO uint32_t ulTicks;
 
 void SysTick_Handler(void)
 {
-	ulTicks++;
+    ulTicks++;
+    key_tick_1ms(ulTicks);
 }
 
 /**

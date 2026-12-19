@@ -1,9 +1,17 @@
 #include "key.h"
 
+#define KEY_EVENT_QUEUE_SIZE 8U
+
 static key_state_t ks_state = KS_IDLE;
 static uint32_t ks_tick;
 static uint8_t ks_last_raw;
 static uint8_t ks_pending_val;
+static volatile uint8_t ks_inited = 0;
+
+/* 1ms 中断写、主循环读的单生产者单消费者环形队列 */
+static volatile uint8_t ks_evt_buf[KEY_EVENT_QUEUE_SIZE];
+static volatile uint8_t ks_evt_head = 0;
+static volatile uint8_t ks_evt_tail = 0;
 
 /**
  * @brief       按键初始化函数
@@ -30,6 +38,50 @@ static void key_hw_init(void)
 void key_init(void)
 {
     key_hw_init();
+    ks_state = KS_IDLE;
+    ks_evt_head = 0;
+    ks_evt_tail = 0;
+    ks_inited = 1;
+}
+
+/**
+ * @brief   1ms 定时中断入口：持续采样按键并将有效事件锁存入队列
+ * @param   now_ms : 当前系统毫秒计数
+ * @retval  无
+ */
+void key_tick_1ms(uint32_t now_ms)
+{
+    uint8_t key_val;
+
+    if (!ks_inited)
+        return;
+
+    key_val = key_scan_noblock(now_ms);
+    if (key_val != 0)
+    {
+        uint8_t next = (uint8_t)((ks_evt_head + 1U) % KEY_EVENT_QUEUE_SIZE);
+        if (next != ks_evt_tail)
+        {
+            ks_evt_buf[ks_evt_head] = key_val;
+            ks_evt_head = next;
+        }
+    }
+}
+
+/**
+ * @brief   从中断锁存队列中取出一个按键事件（主循环调用）
+ * @retval  有效键值（KEY0_PRES / KEY1_PRES），无事件返回 0
+ */
+uint8_t key_pop_event(void)
+{
+    uint8_t val;
+
+    if (ks_evt_head == ks_evt_tail)
+        return 0;
+
+    val = ks_evt_buf[ks_evt_tail];
+    ks_evt_tail = (uint8_t)((ks_evt_tail + 1U) % KEY_EVENT_QUEUE_SIZE);
+    return val;
 }
 
 /**

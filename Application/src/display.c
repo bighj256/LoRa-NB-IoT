@@ -8,6 +8,11 @@ static display_page_t last_page = PAGE_ENV;
 static display_page_t current_page = PAGE_COMM;
 
 static uint8_t first_call = 1;
+static uint8_t force_refresh = 0;
+static uint8_t error_active = 0;
+static uint32_t error_since_ms = 0;
+
+#define DISPLAY_ERROR_HOLD_MS 1500U
 
 /**
  * @brief   显示初始化
@@ -28,19 +33,32 @@ void display_init(void)
 void display_sensor_data(const sensor_data_t *data, const comm_status_t *comm,
                          uint8_t key_value)
 {
-    /* ---- 按键切换页面（无论是否刷新都会执行） ---- */
+    /* ---- 按键切换页面（按键可立即退出错误提示并切页） ---- */
     if (key_value == KEY1_PRES) 
     {
         current_page = (display_page_t)((current_page + 1) % 3);
+        error_active = 0;
+    }
+
+    /* ---- 错误提示驻留期满后自动恢复正常页面，防止一直粘屏 ---- */
+    if (error_active)
+    {
+        if ((get_ms() - error_since_ms) < DISPLAY_ERROR_HOLD_MS)
+        {
+            return;
+        }
+        error_active = 0;
+        force_refresh = 1;
     }
 
     /* ---- 检查是否需要真正刷新屏幕 ---- */
     uint8_t need_refresh = 0;
 
-    if (first_call) 
+    if (first_call || force_refresh) 
     {
         need_refresh = 1;
         first_call = 0;
+        force_refresh = 0;
     } 
     else 
     {
@@ -181,9 +199,19 @@ void display_error(const char *msg)
     oled_set_cursor(&oled, 0, 40);
     oled_draw_string(&oled, msg);
     oled_send_buffer(&oled);
+    error_active = 1;
+    error_since_ms = get_ms();
 }
 
 void display_clear(void)
 {
     oled_clear(&oled);
+    error_active = 0;
+    force_refresh = 1;
+}
+
+void display_force_refresh(void)
+{
+    error_active = 0;
+    force_refresh = 1;
 }

@@ -97,9 +97,15 @@ uint8_t bh1750_init(void)
         return ret;
     }
 
-    /* 5. 设置为默认连续高分辨率模式 */
+    /* 5. 设置为默认连续高分辨率模式，并仅在初始化时等待一次首帧就绪 */
     g_bh1750_mode = BH1750_MODE_CONT_H_RES;
-    return bh1750_send_cmd(BH1750_CMD_CONT_H_RES);
+    ret = bh1750_send_cmd(BH1750_CMD_CONT_H_RES);
+    if (ret != BH1750_EOK)
+    {
+        return ret;
+    }
+    delay_ms(BH1750_MEAS_TIME_H_RES);
+    return BH1750_EOK;
 }
 
 /**
@@ -185,16 +191,20 @@ uint8_t bh1750_read_lux(float *lux)
 }
 
 /**
- * @brief       单次测量光照强度（自动设置为单次高分辨率模式）
+ * @brief       读取光照强度（优先复用连续高分辨率模式，避免每次阻塞 180ms）
  * @param       lux: 输出光照强度值（lux）
  * @retval      BH1750_EOK: 成功，其他: 失败
  */
 uint8_t bh1750_measure(float *lux)
 {
-    uint8_t ret = bh1750_set_mode(BH1750_MODE_ONE_H_RES);
-    if (ret != BH1750_EOK) 
+    if (g_bh1750_mode != BH1750_MODE_CONT_H_RES)
     {
-        return ret;
+        uint8_t ret = bh1750_set_mode(BH1750_MODE_CONT_H_RES);
+        if (ret != BH1750_EOK)
+        {
+            return ret;
+        }
+        delay_ms(BH1750_MEAS_TIME_H_RES);
     }
     return bh1750_read_lux(lux);
 }

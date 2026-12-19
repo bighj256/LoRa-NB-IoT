@@ -93,6 +93,8 @@ uint8_t nbiot_check_sim(void);
 uint8_t nbiot_get_csq(nbiot_csq_t *csq);
 uint8_t nbiot_get_creg(nbiot_creg_stat_t *stat);
 uint8_t nbiot_attach_network(void);
+uint8_t nbiot_is_attached(void);
+uint8_t nbiot_wait_attached(uint32_t timeout_ms);
 
 /* MQTT 操作 */
 uint8_t nbiot_mqtt_open(uint8_t socket_id, const char *host, uint16_t port);

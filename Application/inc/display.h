@@ -28,5 +28,6 @@ void display_init(void);
 void display_sensor_data(const sensor_data_t *data, const comm_status_t *comm, uint8_t key_value);
 void display_error(const char *msg);
 void display_clear(void);
+void display_force_refresh(void);
 
 #endif

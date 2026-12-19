@@ -14,6 +14,38 @@ static struct
     } sta;                   /* 帧状态信息 */
 } g_uart_rx_frame = {0};    /* JW01 UART接收帧缓冲信息结构体 */
 
+/* JW01 后台最新有效帧缓存（由 TIM2 断帧中断校验并更新） */
+static volatile uint16_t g_latest_ppm = 0;
+static volatile uint32_t g_latest_tick_ms = 0;
+static volatile uint8_t  g_latest_valid = 0;
+
+/**
+ * @brief       原子读取后台缓存的最新有效 CO2 浓度与接收时刻
+ * @param       ppm     : 输出最新 CO2 浓度 (ppm)
+ * @param       tick_ms : 输出该帧接收时刻 (get_ms() 毫秒值)
+ * @retval      1 : 已有有效缓存
+ *              0 : 尚未收到任何有效帧
+ */
+uint8_t jw01_uart_get_latest_ppm(uint16_t *ppm, uint32_t *tick_ms)
+{
+    uint8_t valid;
+    uint16_t val;
+    uint32_t ts;
+
+    __disable_irq();
+    valid = g_latest_valid;
+    val   = g_latest_ppm;
+    ts    = g_latest_tick_ms;
+    __enable_irq();
+
+    if (!valid)
+        return 0;
+
+    if (ppm != NULL)     *ppm = val;
+    if (tick_ms != NULL) *tick_ms = ts;
+    return 1;
+}
+
 /**
  * @brief       重置 JW01 串口接收状态机
  * @param       无
@@ -143,6 +175,12 @@ void jw01_uart_init(uint32_t baudrate)
     nvic.NVIC_IRQChannelCmd                = ENABLE;
     NVIC_Init(&nvic);
 
+    g_uart_rx_frame.sta.len   = 0;
+    g_uart_rx_frame.sta.finsh = 0;
+    g_latest_valid            = 0;
+    g_latest_ppm              = 0;
+    g_latest_tick_ms          = 0;
+
     USART_Cmd(g_uart_handle, ENABLE);
 
     jw01_timer_init();
@@ -198,8 +236,24 @@ void JW01_UART_IRQHandler(void)
 void JW01_TIM_IRQHandler(void)
 {
     if (TIM_GetITStatus(g_tim_handle, TIM_IT_Update) != RESET) {
-        TIM_ClearITPendingBit(g_tim_handle, TIM_IT_Update);//清定时器的“更新(Update)”中断挂起标志
-        g_uart_rx_frame.sta.finsh = 1;//设置帧接收完成标志
-        TIM_Cmd(g_tim_handle, DISABLE);//关闭定时器
+        TIM_ClearITPendingBit(g_tim_handle, TIM_IT_Update);
+        TIM_Cmd(g_tim_handle, DISABLE);
+
+        /* 校验完整帧：至少 6 字节、帧头 0x2C、前 5 字节累加和等于第 6 字节 */
+        uint16_t len = g_uart_rx_frame.sta.len;
+        if (len >= 6U && g_uart_rx_frame.buf[0] == 0x2CU) {
+            uint8_t sum = (uint8_t)(g_uart_rx_frame.buf[0] + g_uart_rx_frame.buf[1] +
+                                    g_uart_rx_frame.buf[2] + g_uart_rx_frame.buf[3] +
+                                    g_uart_rx_frame.buf[4]);
+            if (sum == g_uart_rx_frame.buf[5]) {
+                g_latest_ppm     = (uint16_t)((g_uart_rx_frame.buf[1] << 8) | g_uart_rx_frame.buf[2]);
+                g_latest_tick_ms = get_ms();
+                g_latest_valid   = 1;
+            }
+        }
+
+        /* 立即复位接收缓冲以持续接收下一帧，避免阻塞等待 */
+        g_uart_rx_frame.sta.len   = 0;
+        g_uart_rx_frame.sta.finsh = 0;
     }
 }

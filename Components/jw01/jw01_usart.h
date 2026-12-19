@@ -38,5 +38,6 @@ void jw01_uart_init(uint32_t baudrate);
 void jw01_uart_rx_restart(void);
 uint8_t *jw01_uart_rx_get_frame(void);
 uint16_t jw01_uart_rx_get_frame_len(void);
+uint8_t jw01_uart_get_latest_ppm(uint16_t *ppm, uint32_t *tick_ms);
 
 #endif

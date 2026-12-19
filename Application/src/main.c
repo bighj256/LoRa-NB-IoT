@@ -77,9 +77,9 @@ int main(void)
 
     while (1)
     {
-        /* 1. 获取系统运行时间 (用于非阻塞定时调度) */
+        /* 1. 获取系统运行时间并取出 1ms 中断锁存的按键事件 */
         uint32_t sys_uptime_ms = get_ms();
-        uint8_t key_val = key_scan_noblock(sys_uptime_ms);
+        uint8_t key_val = key_pop_event();
 
         /* 优先处理下行；仅在节点操作 PC13，网关 PC13 已用于 NB-IoT 供电。 */
         if (control_node_poll() == TRANS_ERROR)
@@ -158,13 +158,17 @@ int main(void)
 
     while (1)
     {
-        /* 1. 获取系统运行时间 (毫秒)，用于按键消抖等硬件级非阻塞调度 */
-        uint32_t sys_uptime_ms = get_ms();
-        uint8_t key_val = key_scan_noblock(sys_uptime_ms);
+        /* 1. 取出 1ms 中断锁存的按键事件 */
+        uint8_t key_val = key_pop_event();
 
         /* 2. 先接收控制指令，再执行可能等待 AT 应答的状态查询。 */
         if (control_gateway_poll() == TRANS_ERROR)
             display_error("Control error");
+
+        /* 2.5 NB-IoT 掉线或连续发送失败时，按节流周期自动重连 */
+        uint8_t nb_maint = transmission_nbiot_maintain();
+        if (nb_maint == TRANS_OK || nb_maint == TRANS_ERROR)
+            display_force_refresh();
 
         /* 获取底层通信状态 */
         comm_status = get_comm_status();
